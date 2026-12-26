@@ -6,6 +6,10 @@ server:
 spring:
   profiles:
     active: dev
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/workspace.sql
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
@@ -20,7 +24,6 @@ mybatis-plus:
   type-aliases-package: com.travel.module.*.entity
   configuration:
     map-underscore-to-camel-case: true
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
   global-config:
     db-config:
       id-type: auto
@@ -29,11 +32,14 @@ mybatis-plus:
       logic-not-delete-value: 0
 
 jwt:
-  secret: travel-shan-shui-ji-jwt-secret-key-2026
   expiration: 86400000
 
 minio:
-  endpoint: http://localhost:9000
-  access-key: minioadmin
-  secret-key: minioadmin
+  endpoint: ${TRAVEL_MINIO_ENDPOINT:http://localhost:9000}
+  access-key: ${TRAVEL_MINIO_ACCESS_KEY}
+  secret-key: ${TRAVEL_MINIO_SECRET_KEY}
   bucket: travel-images
+
+travel:
+  admin-users: ${TRAVEL_ADMIN_USERS:admin}
+  bootstrap-password: ${TRAVEL_BOOTSTRAP_PASSWORD:}

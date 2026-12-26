@@ -7,6 +7,8 @@ import com.travel.module.auth.dto.LoginRequest;
 import com.travel.module.auth.dto.LoginResponse;
 import com.travel.module.auth.security.JwtTokenProvider;
 import com.travel.module.auth.service.AuthService;
+import com.travel.module.auth.security.TravelPrincipal;
+import org.springframework.security.core.AuthenticationException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -28,8 +30,8 @@ public class AuthServiceImpl implements AuthService {
             Authentication authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
             String token = jwtTokenProvider.generateToken(authentication.getName());
-            return LoginResponse.of(token, request.getUsername());
-        } catch (Exception e) {
+            return LoginResponse.of(token, (TravelPrincipal) authentication.getPrincipal());
+        } catch (AuthenticationException e) {
             throw new BusinessException(ResultCode.UNAUTHORIZED.getCode(), "用户名或密码错误");
         }
     }

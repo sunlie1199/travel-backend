@@ -2,6 +2,7 @@ package com.travel.module.destination.entity;
 
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
@@ -33,8 +34,10 @@ public class Destination {
     @TableField(value = "images", typeHandler = com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler.class)
     private Object images;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private BigDecimal latitude;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private BigDecimal longitude;
 
     private BigDecimal rating;
