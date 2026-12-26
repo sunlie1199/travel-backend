@@ -49,7 +49,7 @@ class TravelApplicationTests {
         registry.add("spring.datasource.password", mysql::getPassword);
         registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
         registry.add("spring.sql.init.mode", () -> "always");
-        registry.add("spring.sql.init.schema-locations", () -> "classpath:db/schema.sql,classpath:db/workspace.sql,classpath:db/journal.sql");
+        registry.add("spring.sql.init.schema-locations", () -> "classpath:db/schema.sql,classpath:db/workspace.sql,classpath:db/journal.sql,classpath:db/trips.sql");
         registry.add("spring.sql.init.continue-on-error", () -> "true");
     }
 
@@ -328,6 +328,88 @@ class TravelApplicationTests {
         mockMvc.perform(delete(entry).param("revision", "1").with(user(owner)))
                 .andExpect(jsonPath("$.code").value(200));
         mockMvc.perform(get(image).with(user(owner))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @Order(16)
+    void tripPlanningAndAccountingStayIsolated() throws Exception {
+        var owner = journalAccount("trip-owner", false);
+        var other = journalAccount("trip-other", true);
+        String root = "/workspace/trips";
+        String body = """
+                {"title":"Lake","origin":"A","destination":"B","start":"2028-02-28","end":"2028-03-01",
+                 "companions":"2","preferences":"slow","budget":500.25,"status":"DRAFT"}
+                """;
+        mockMvc.perform(get(root)).andExpect(status().isUnauthorized());
+        var result = mockMvc.perform(post(root).with(user(owner)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(jsonPath("$.code").value(200)).andReturn().getResponse();
+        String id = objectMapper.readTree(result.getContentAsByteArray()).path("data").asText();
+        String path = root + "/" + id;
+        String stops = """
+                {"stops":[{"time":"09:10","place":"Lake","notes":"","status":"VISITED"},
+                          {"time":"","place":"Cafe","notes":"","status":"SKIPPED"}]}
+                """;
+        mockMvc.perform(get(path).with(user(other))).andExpect(jsonPath("$.code").value(404));
+        mockMvc.perform(put(path + "/days/2028-02-29?revision=1").with(user(other))
+                .contentType(MediaType.APPLICATION_JSON).content(stops)).andExpect(jsonPath("$.code").value(404));
+        mockMvc.perform(put(path + "/days/2028-03-02?revision=1").with(user(owner))
+                .contentType(MediaType.APPLICATION_JSON).content(stops)).andExpect(jsonPath("$.code").value(400));
+        mockMvc.perform(put(path + "/days/2028-02-29?revision=1").with(user(owner))
+                .contentType(MediaType.APPLICATION_JSON).content(stops)).andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(delete(path + "?revision=1").with(user(owner))).andExpect(jsonPath("$.code").value(409));
+        mockMvc.perform(put(path + "?revision=2").with(user(owner)).contentType(MediaType.APPLICATION_JSON)
+                .content(body.replace("2028-02-28","2028-03-01"))).andExpect(jsonPath("$.code").value(400));
+        String expense = """
+                {"day":"2028-02-29","description":"Lunch","category":"FOOD","amount":20.15}
+                """;
+        mockMvc.perform(post(path + "/expenses?revision=2").with(user(owner))
+                .contentType(MediaType.APPLICATION_JSON).content(expense)).andExpect(jsonPath("$.code").value(200));
+        var detail = mockMvc.perform(get(path).with(user(owner)))
+                .andExpect(jsonPath("$.data.trip.spent").value(20.15))
+                .andExpect(jsonPath("$.data.trip.visited").value(1))
+                .andExpect(jsonPath("$.data.stops[0].place").value("Lake"))
+                .andExpect(jsonPath("$.data.stops[1].status").value("SKIPPED")).andReturn().getResponse();
+        String bill = path + "/expenses/" + objectMapper.readTree(detail.getContentAsByteArray()).at("/data/expenses/0/id").asText();
+        mockMvc.perform(put(bill + "?revision=3").with(user(owner)).contentType(MediaType.APPLICATION_JSON)
+                .content(expense.replace("20.15","30.20"))).andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(delete(bill + "?revision=4").with(user(owner))).andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(get(root).with(user(owner))).andExpect(jsonPath("$.data[0].spent").value(0));
+        mockMvc.perform(delete(path + "?revision=5").with(user(owner))).andExpect(jsonPath("$.code").value(200));
+    }
+
+    @Test
+    @Order(17)
+    void deletingTripKeepsPrivateJournal() throws Exception {
+        var owner = journalAccount("diary-trip", false);
+        var other = journalAccount("diary-trip-other", false);
+        String base = "/workspace/trips";
+        String journal = "/workspace/journal";
+        var trip = mockMvc.perform(post(base).with(user(owner)).contentType(MediaType.APPLICATION_JSON).content("""
+                {"title":"Test","origin":"","destination":"West","start":"2027-01-01","end":"2027-01-01",
+                 "companions":"","preferences":"","budget":0,"status":"DRAFT"}
+                """)).andReturn().getResponse();
+        String id = objectMapper.readTree(trip.getContentAsByteArray()).path("data").asText();
+        var draft = objectMapper.createObjectNode();
+        draft.put("day","2027-01-01").put("time","12:00").put("category","TRAVEL").put("tripId",id)
+                .put("title","Lunch").put("content","food").putArray("photos");
+        var part = new MockMultipartFile("draft","draft.json","application/json", objectMapper.writeValueAsBytes(draft));
+        mockMvc.perform(multipart(journal).file(part).with(user(other))).andExpect(jsonPath("$.code").value(404));
+        var saved = mockMvc.perform(multipart(journal).file(part).with(user(owner)))
+                .andExpect(jsonPath("$.code").value(200)).andReturn().getResponse();
+        String entry = objectMapper.readTree(saved.getContentAsByteArray()).path("data").asText();
+        String filter = objectMapper.createObjectNode().put("tripId",id).toString();
+        mockMvc.perform(post(journal + "/search").with(user(owner)).contentType(MediaType.APPLICATION_JSON)
+                .content(filter)).andExpect(jsonPath("$.data.total").value(1));
+        var changed = new MockMultipartFile("draft","draft.json","application/json",
+                objectMapper.writeValueAsBytes(draft.put("revision",1).put("day","2027-01-02")));
+        mockMvc.perform(multipart(HttpMethod.PUT,journal + "/" + entry).file(changed).with(user(owner)))
+                .andExpect(jsonPath("$.code").value(400));
+        String link = base + "/" + id + "/journals/" + entry;
+        mockMvc.perform(delete(link).with(user(owner))).andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(post(link).with(user(owner))).andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(delete(base + "/" + id + "?revision=1").with(user(owner))).andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(post(journal + "/search").with(user(owner)).contentType(MediaType.APPLICATION_JSON)
+                .content("{}")).andExpect(jsonPath("$.data.total").value(1));
     }
 
     private DestinationRequest buildDestinationRequest(String owner) {

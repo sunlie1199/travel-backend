@@ -3,6 +3,7 @@ package com.travel.module.journal.service;
 import com.travel.common.exception.BusinessException;
 import com.travel.module.journal.dto.Journal.*;
 import com.travel.module.journal.mapper.JournalMapper;
+import com.travel.module.trip.service.TripService;
 import com.travel.module.journal.mapper.JournalMapper.PhotoRef;
 import com.travel.module.journal.mapper.JournalMapper.Row;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ public class JournalService {
     private static final int PAGE_SIZE = 12;
     private final JournalMapper mapper;
     private final JournalImages images;
+    private final TripService trips;
 
     public List<Marker> calendar(long owner, LocalDate month) {
         return mapper.markers(owner, month.withDayOfMonth(1), month.withDayOfMonth(month.lengthOfMonth()));
@@ -30,7 +32,7 @@ public class JournalService {
         LocalDate first = request.month() == null ? null : request.month().withDayOfMonth(1);
         LocalDate last = first == null ? null : first.withDayOfMonth(first.lengthOfMonth());
         Filter filter = new Filter(first, request.day(), request.category(),
-                request.keyword() == null ? "" : request.keyword().strip(), request.page());
+                request.keyword() == null ? "" : request.keyword().strip(), request.page(), request.tripId(), request.unlinked());
         int total = mapper.count(owner, filter, last);
         List<Row> rows = mapper.list(owner, filter, last, PAGE_SIZE, PAGE_SIZE * filter.page());
         if (rows.isEmpty()) return new Page(List.of(), total);
@@ -58,8 +60,13 @@ public class JournalService {
             if (d.revision() != 0 || !d.photos().isEmpty()) throw new BusinessException(400, "新增记录不能复用其他照片");
             id = UUID.randomUUID().toString();
             mapper.insert(owner, id, d);
+            // 在同一事务中完成新游记与旅行的绑定，关联失败时不留下孤立记录。
+            if (d.tripId() != null) trips.link(owner, d.tripId(), id);
         } else {
             requireCurrent(owner, id, mapper.update(owner, id, d));
+            if (mapper.invalidLink(owner, id) != null) {
+                throw new BusinessException(400, "已关联旅行的游记需保留旅行分类和行程内日期，可先在旅行详情解除关联");
+            }
             List<String> old = mapper.photos(owner, List.of(id)).stream().map(PhotoRef::photoId).toList();
             // 只允许保留原记录已有的图片，禁止跨记录引用，保留原来的相对顺序。
             if (!old.stream().filter(d.photos()::contains).toList().equals(d.photos())) {

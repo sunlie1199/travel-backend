@@ -2,7 +2,7 @@
 
 ## 本地运行
 
-使用 Java 17 或 21 和 Maven，在 travel-backend 下启动 Spring Boot。先确保 MySQL 已存在原来的四张表。全新数据库先运行 src/main/resources/db/schema.sql。应用启动时通过 Spring SQL 初始化依次运行 db/workspace.sql、db/journal.sql，仅创建缺少的待办、日记和照片表。无建表权限的环境先由运维执行这两个增量脚本，再设置 SPRING_SQL_INIT_MODE=never。
+使用 Java 17 或 21 和 Maven，在 travel-backend 下启动 Spring Boot。先确保 MySQL 已存在原来的四张表。全新数据库先运行 src/main/resources/db/schema.sql。应用启动时通过 Spring SQL 初始化依次运行 db/workspace.sql、db/journal.sql、db/trips.sql，创建缺少的表。无建表权限的环境先由运维按顺序执行增量脚本，再设置 SPRING_SQL_INIT_MODE=never。
 
 开发配置支持在后端目录里的 travel-local.yml 中填写下列同名配置项。此文件不提交到 Git。现有本机连接参数已转移到该文件，部署时请使用独立环境变量。
 
@@ -51,3 +51,31 @@
 日期与分钟是用户选择的本地自然日和时间。类型为 WORK、LIFE、TRAVEL。标题上限 100 字符，正文上限 10000 字符。创建时 revision 为 0，修改、删除需使用查询结果中的版本号。冲突返回 409，越权和不存在均返回 404。
 
 图片只接受 JPEG、PNG，每张不超过 3 MB，每条最多 4 张，单次合计不超过 8 MB。原图和缩略图在 journal_photos 内随记录事务提交，图片查询联表核对账号。备份数据库时请将这两张表作为私人数据处理。此版本不提供公开分享或端到端加密，原图可能保留拍摄元数据。
+
+## 第三阶段 · 我的旅行
+
+首次启动会执行 src/main/resources/db/trips.sql。现有安装新增 trips、trip_stops、trip_expenses、trip_journals 四张表，原有记录无需回填。禁用了 Spring SQL 初始化时，先在目标库手动执行增量脚本。自行指定 SPRING_SQL_INIT_SCHEMA_LOCATIONS 的环境需要同步加上新脚本。
+
+所有接口要求登录。以下接口统一以 /api/workspace/trips 为前缀。旅行及其子表写入使用事务，以登录者 ID 和旅行 ID 锁定目标。带版本校验的请求须在查询参数中传入最新 revision，写入后重新获取详情，过期写入返回业务码 409。
+
+| 方法与路径 | 用途 | 版本校验 |
+| --- | --- | --- |
+| GET、POST 根路径 | 查询列表、创建旅行 | 无 |
+| GET /{id} | 返回旅行信息、费用、行程点及私有照片标识 | 无 |
+| PUT、DELETE /{id} | 更新基本信息、删除旅行 | 有 |
+| PUT /{id}/days/{day} | 保存当天有序行程点，空数组表示清空该天 | 有 |
+| POST /{id}/expenses | 记账 | 有 |
+| PUT、DELETE /{id}/expenses/{expense} | 修改、删除指定支出 | 有 |
+| POST、DELETE /{id}/journals/{entry} | 关联或解除关联，保留原文 | 无，游记独立管理 |
+
+每日行程请求示例
+
+```json
+{"stops":[{"time":"09:30","place":"苏州站","notes":"乘地铁前往古城","status":"PLANNED"}]}
+```
+
+日期使用本地自然日。每日最多 100 个行程点，time 可传空字符串。destinationId 是可选的公开地点来源，地点名称保留当时快照。只有 VISITED 计入实际到访，SKIPPED 和 PLANNED 不计入。金额按人民币元保存为 DECIMAL(12,2)，预算 0 表示未设置，单笔支出必须大于 0。
+
+日记 multipart 新建时可在 draft 中传入 tripId，服务端会在同一事务校验账号、TRAVEL 分类与所在日期并绑定。日记检索支持 tripId、unlinked 两种筛选条件。关联游记按日记 revision 单独管理。删除旅行只删除关联行，原日记与私有照片保留。
+
+验证可运行 mvn test。TravelApplicationTests 通过 Testcontainers 创建 MySQL 8.0.33 临时库，不连接业务数据库。新增测试覆盖闰日、跨账号访问、版本冲突、行程调整、费用和游记保留。

@@ -13,6 +13,13 @@ public interface JournalMapper {
 
     String FILTER = """
             FROM journal_entries WHERE owner_id=#{owner}
+            <if test="filter.tripId != null">
+                AND EXISTS (SELECT 1 FROM trip_journals tj JOIN trips t ON t.id=tj.trip_id
+                    WHERE tj.entry_id=journal_entries.id AND tj.trip_id=#{filter.tripId} AND t.owner_id=#{owner})
+            </if>
+            <if test="filter.unlinked == true">
+                AND NOT EXISTS (SELECT 1 FROM trip_journals tj WHERE tj.entry_id=journal_entries.id)
+            </if>
             <if test="filter.month != null">
                 AND entry_date BETWEEN #{filter.month} AND #{lastDay}
             </if>
@@ -56,6 +63,15 @@ public interface JournalMapper {
 
     @Delete("DELETE FROM journal_entries WHERE owner_id=#{owner} AND id=#{id} AND revision=#{revision}")
     int delete(@Param("owner") long owner, @Param("id") String id, @Param("revision") int revision);
+
+    @Select("""
+            SELECT t.id FROM trip_journals j JOIN trips t ON j.trip_id=t.id
+            JOIN journal_entries e ON j.entry_id=e.id
+            WHERE t.owner_id=#{owner} AND e.owner_id=#{owner} AND e.id=#{id}
+              AND (e.category != 'TRAVEL' OR e.entry_date NOT BETWEEN t.start_date AND t.end_date)
+            FOR UPDATE
+            """)
+    String invalidLink(@Param("owner") long owner, @Param("id") String id);
 
     @Select("SELECT COUNT(*) FROM journal_entries WHERE owner_id=#{owner} AND id=#{id}")
     int exists(@Param("owner") long owner, @Param("id") String id);

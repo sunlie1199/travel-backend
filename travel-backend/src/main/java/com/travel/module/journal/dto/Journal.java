@@ -17,10 +17,11 @@ public final class Journal {
             @NotNull @Size(max = 100) String title,
             @NotNull @Size(max = 10000) String content,
             @NotNull @Size(max = 4) List<@NotBlank String> photos,
-            @PositiveOrZero int revision) {}
+            @PositiveOrZero int revision, @Size(max=36) String tripId) {}
 
     public record Filter(LocalDate month, LocalDate day, Category category,
-                         @Size(max = 100) String keyword, @Min(0) @Max(100000) int page) {}
+                         @Size(max = 100) String keyword, @Min(0) @Max(100000) int page,
+                         @Size(max=36) String tripId, Boolean unlinked) {}
 
     public record Marker(LocalDate day, Category category, int total) {}
     public record Entry(String id, LocalDate day, String time, Category category, String title,
