@@ -40,6 +40,13 @@ public class GlobalExceptionHandler {
         return R.error(ResultCode.BAD_REQUEST.getCode(), msg);
     }
 
+    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            org.springframework.http.converter.HttpMessageNotReadableException.class})
+    public R<Void> invalidRequest(Exception ex) {
+        return R.error(ResultCode.BAD_REQUEST);
+    }
+
     @ExceptionHandler(Exception.class)
     public R<Void> handleException(Exception e) {
         log.error("系统异常", e);

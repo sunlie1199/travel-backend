@@ -14,12 +14,12 @@ public interface DestinationMapper extends BaseMapper<Destination> {
             + "WHERE td.traveler_id = #{travelerId}")
     List<Destination> selectByTravelerId(@Param("travelerId") String travelerId);
 
-    @Select("SELECT COUNT(DISTINCT d.name) FROM destinations d "
+    @Select("SELECT COUNT(DISTINCT d.id) FROM destinations d "
             + "JOIN traveler_destinations td_m ON td_m.destination_id = d.id AND td_m.traveler_id = 'male' "
-            + "JOIN traveler_destinations td_f ON td_f.destination_id = d.id AND td_f.traveler_id = 'female'")
+            + "JOIN traveler_destinations td_f ON td_f.destination_id = d.id AND td_f.traveler_id = 'female' WHERE d.status = 'visited'")
     int countShared();
 
-    @Select("SELECT COUNT(DISTINCT d.name) FROM destinations d "
+    @Select("SELECT COUNT(DISTINCT d.id) FROM destinations d "
             + "JOIN traveler_destinations td ON td.destination_id = d.id "
             + "WHERE d.status = #{status}")
     int countByStatus(@Param("status") String status);

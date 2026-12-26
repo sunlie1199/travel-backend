@@ -61,6 +61,9 @@ public class FileServiceImpl implements FileService {
                 throw new IllegalArgumentException("非法的文件 URL: " + url);
             }
             String objectName = url.substring(prefix.length());
+            if (!objectName.matches("travel/[a-zA-Z0-9_-]+[.][a-zA-Z0-9]+")) {
+                throw new IllegalArgumentException("仅允许删除公开旅行图片");
+            }
             minioClient.removeObject(RemoveObjectArgs.builder()
                     .bucket(minioConfig.getBucket())
                     .object(objectName)

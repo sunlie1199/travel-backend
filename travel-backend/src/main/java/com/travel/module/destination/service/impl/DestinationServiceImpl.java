@@ -90,7 +90,7 @@ public class DestinationServiceImpl implements DestinationService {
         dest.setName(request.getName());
         dest.setRegion(request.getRegion());
         dest.setCountry(request.getCountry());
-        dest.setStatus(request.getStatus());
+        if (request.getStatus() != null) dest.setStatus(request.getStatus());
         dest.setDescription(request.getDescription());
         dest.setHighlights(request.getHighlights());
         dest.setBestSeason(request.getBestSeason());
