@@ -47,6 +47,11 @@ public class GlobalExceptionHandler {
         return R.error(ResultCode.BAD_REQUEST);
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public R<Void> fileTooLarge() {
+        return R.error(413, "请减少照片数量或压缩图片后重试");
+    }
+
     @ExceptionHandler(Exception.class)
     public R<Void> handleException(Exception e) {
         log.error("系统异常", e);

@@ -15,7 +15,12 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.http.HttpMethod;
+import com.travel.module.auth.security.TravelPrincipal;
+import com.travel.module.auth.entity.User;
 import java.math.BigDecimal;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import java.util.Arrays;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -44,7 +49,7 @@ class TravelApplicationTests {
         registry.add("spring.datasource.password", mysql::getPassword);
         registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
         registry.add("spring.sql.init.mode", () -> "always");
-        registry.add("spring.sql.init.schema-locations", () -> "classpath:db/schema.sql,classpath:db/workspace.sql");
+        registry.add("spring.sql.init.schema-locations", () -> "classpath:db/schema.sql,classpath:db/workspace.sql,classpath:db/journal.sql");
         registry.add("spring.sql.init.continue-on-error", () -> "true");
     }
 
@@ -272,6 +277,57 @@ class TravelApplicationTests {
                 .andExpect(jsonPath("$.data.done").value(true));
         mockMvc.perform(delete(path).header("Authorization", bearer))
                 .andExpect(jsonPath("$.code").value(200));
+    }
+
+    private TravelPrincipal journalAccount(String name, boolean admin) {
+        User account = new User();
+        account.setUsername(name);
+        account.setPassword(encoder.encode("test-only"));
+        users.insert(account);
+        return new TravelPrincipal(account, admin);
+    }
+
+    @Test
+    @Order(15)
+    void journalCalendarAndPhotosArePrivate() throws Exception {
+        var owner = journalAccount("journal-owner", false);
+        var other = journalAccount("journal-other", true);
+        String base = "/workspace/journal";
+        var draft = objectMapper.createObjectNode();
+        draft.put("day", "2024-02-29").put("time", "18:15").put("category", "TRAVEL")
+                .put("title", "Evening").put("content", "湖边散步").put("revision", 0).putArray("photos");
+        var json = new MockMultipartFile("draft", "draft.json", "application/json", objectMapper.writeValueAsBytes(draft));
+        var out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(4, 3, 1), "png", out);
+        var photo = new MockMultipartFile("files", "walk.png", "image/png", out.toByteArray());
+
+        mockMvc.perform(get(base + "/calendar").param("month", "2024-02-01"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(multipart(base).file(json).file(new MockMultipartFile("files", new byte[]{1})).with(user(owner)))
+                .andExpect(jsonPath("$.code").value(400));
+        var created = mockMvc.perform(multipart(base).file(json).file(photo).with(user(owner)))
+                .andExpect(jsonPath("$.code").value(200)).andReturn().getResponse();
+        String id = objectMapper.readTree(created.getContentAsByteArray()).path("data").asText();
+        String entry = base + "/" + id;
+        for (var principal : java.util.List.of(owner, other)) {
+            mockMvc.perform(get(base + "/calendar").param("month", "2024-02-01").with(user(principal)))
+                    .andExpect(jsonPath("$.data.length()").value(principal == owner ? 1 : 0));
+        }
+        var result = mockMvc.perform(post(base + "/search").with(user(owner))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"keyword\":\"湖边\",\"category\":\"TRAVEL\"}"))
+                .andExpect(jsonPath("$.data.total").value(1)).andReturn().getResponse();
+        String image = base + "/photos/" + objectMapper.readTree(result.getContentAsByteArray())
+                .at("/data/items/0/photos/0").asText();
+        mockMvc.perform(get(image).with(user(owner))).andExpect(content().bytes(out.toByteArray()));
+        mockMvc.perform(get(image).param("small", "true").with(user(other))).andExpect(status().isNotFound());
+        mockMvc.perform(get(image).with(user(other))).andExpect(status().isNotFound());
+        mockMvc.perform(multipart(HttpMethod.PUT, entry).file(json).with(user(owner)))
+                .andExpect(jsonPath("$.code").value(409));
+        mockMvc.perform(delete(entry).param("revision", "1").with(user(other)))
+                .andExpect(jsonPath("$.code").value(404));
+        mockMvc.perform(delete(entry).param("revision", "1").with(user(owner)))
+                .andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(get(image).with(user(owner))).andExpect(status().isNotFound());
     }
 
     private DestinationRequest buildDestinationRequest(String owner) {
