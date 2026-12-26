@@ -26,6 +26,7 @@ public class SharedServiceImpl implements SharedService {
 
     private SharedResponse mapToResponse(Map<String, Object> row) {
         SharedResponse resp = new SharedResponse();
+        resp.setId((String) row.get("id"));
         resp.setName((String) row.get("name"));
         resp.setRegion((String) row.get("region"));
 

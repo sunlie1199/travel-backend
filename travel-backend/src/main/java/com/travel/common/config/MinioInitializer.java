@@ -12,6 +12,7 @@ import javax.annotation.PostConstruct;
 
 @Slf4j
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "minio.initialize", matchIfMissing = true)
 @RequiredArgsConstructor
 public class MinioInitializer {
 
@@ -19,7 +20,7 @@ public class MinioInitializer {
     private final MinioConfig minioConfig;
 
     /**
-     * 启动时检查并初始化 bucket：不存在则创建，并设置公开读策略。
+     * 仅初始化公开展示桶。私有内容禁止存入 travel/，也不能复用此桶的公开 URL。
      * 前端可直接通过 URL 读取图片（只读），上传/删除必须通过后端 API（需认证）。
      */
     @PostConstruct
@@ -42,7 +43,7 @@ public class MinioInitializer {
                     "      \"Effect\": \"Allow\",\n" +
                     "      \"Principal\": {\"AWS\": [\"*\"]},\n" +
                     "      \"Action\": [\"s3:GetObject\"],\n" +
-                    "      \"Resource\": [\"arn:aws:s3:::" + minioConfig.getBucket() + "/*\"]\n" +
+                    "      \"Resource\": [\"arn:aws:s3:::" + minioConfig.getBucket() + "/travel/*\"]\n" +
                     "    }\n" +
                     "  ]\n" +
                     "}";

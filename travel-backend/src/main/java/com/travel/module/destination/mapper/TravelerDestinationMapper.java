@@ -13,11 +13,11 @@ public interface TravelerDestinationMapper extends BaseMapper<TravelerDestinatio
     @Select("SELECT COUNT(*) FROM traveler_destinations WHERE traveler_id = #{travelerId}")
     int countByTravelerId(@Param("travelerId") String travelerId);
 
-    @Select("SELECT d.name, d.region, d.latitude, d.longitude, "
+    @Select("SELECT d.id, d.name, d.region, d.latitude, d.longitude, "
             + "MAX(CASE WHEN td.traveler_id = 'male' THEN 1 ELSE 0 END) AS maleVisited, "
             + "MAX(CASE WHEN td.traveler_id = 'female' THEN 1 ELSE 0 END) AS femaleVisited "
             + "FROM destinations d "
             + "JOIN traveler_destinations td ON td.destination_id = d.id "
-            + "GROUP BY d.name, d.region, d.latitude, d.longitude")
+            + "WHERE d.status = 'visited' GROUP BY d.id, d.name, d.region, d.latitude, d.longitude")
     List<Map<String, Object>> selectSharedFootprints();
 }

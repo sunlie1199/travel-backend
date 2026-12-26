@@ -35,15 +35,21 @@ class TravelApplicationTests {
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
+        registry.add("travel.bootstrap-password", () -> "admin123");
+        registry.add("minio.access-key", () -> "test-only");
+        registry.add("minio.secret-key", () -> "test-only");
         registry.add("spring.datasource.url",
                 () -> mysql.getJdbcUrl() + "?allowMultiQueries=true&useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai");
         registry.add("spring.datasource.username", mysql::getUsername);
         registry.add("spring.datasource.password", mysql::getPassword);
         registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
         registry.add("spring.sql.init.mode", () -> "always");
-        registry.add("spring.sql.init.schema-locations", () -> "classpath:db/schema.sql");
+        registry.add("spring.sql.init.schema-locations", () -> "classpath:db/schema.sql,classpath:db/workspace.sql");
         registry.add("spring.sql.init.continue-on-error", () -> "true");
     }
+
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.travel.common.config.MinioInitializer minioInitializer;
 
     @Autowired
     private MockMvc mockMvc;
@@ -118,7 +124,7 @@ class TravelApplicationTests {
         mockMvc.perform(post("/destinations")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -217,6 +223,54 @@ class TravelApplicationTests {
         mockMvc.perform(delete("/destinations/" + destinationId)
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+    }
+
+    @Autowired
+    private com.travel.module.auth.mapper.UserMapper users;
+    @Autowired
+    private org.springframework.security.crypto.password.PasswordEncoder encoder;
+
+    @Test
+    @Order(14)
+    void privateTasksAndAdminRightsAreIsolated() throws Exception {
+        var member = new com.travel.module.auth.entity.User();
+        member.setUsername("traveler");
+        member.setPassword(encoder.encode("fixture-only"));
+        users.insert(member);
+        String result = mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"traveler\",\"password\":\"fixture-only\"}"))
+                .andExpect(jsonPath("$.data.user.role").value("USER"))
+                .andReturn().getResponse().getContentAsString();
+        String bearer = "Bearer " + objectMapper.readTree(result).at("/data/token").asText();
+        String base = "/workspace/tasks";
+        String day = "2026-12-26";
+        String body = objectMapper.writeValueAsString(java.util.Map.of(
+                "day", day, "title", "first", "done", false, "ownerId", -1));
+        mockMvc.perform(get(base).param("day", day)).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/destinations").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/file/delete").header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/auth/me").header("Authorization", bearer))
+                .andExpect(jsonPath("$.data.username").value("traveler"));
+        var response = mockMvc.perform(post(base).header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(jsonPath("$.code").value(200)).andReturn().getResponse();
+        String path = base + "/" + objectMapper.readTree(response.getContentAsString()).at("/data/id").asText();
+        mockMvc.perform(get(base).header("Authorization", bearer).param("day", day))
+                .andExpect(jsonPath("$.data[0].title").value("first"));
+        mockMvc.perform(get(base).header("Authorization", "Bearer " + token).param("day", day))
+                .andExpect(jsonPath("$.data").isEmpty());
+        mockMvc.perform(put(path).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(jsonPath("$.code").value(404));
+        mockMvc.perform(delete(path).header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.code").value(404));
+        mockMvc.perform(put(path).header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("false", "true")))
+                .andExpect(jsonPath("$.data.done").value(true));
+        mockMvc.perform(delete(path).header("Authorization", bearer))
                 .andExpect(jsonPath("$.code").value(200));
     }
 

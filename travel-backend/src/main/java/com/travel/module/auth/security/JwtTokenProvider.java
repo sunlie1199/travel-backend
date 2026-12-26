@@ -19,7 +19,9 @@ import java.util.Map;
 @ConfigurationProperties(prefix = "jwt")
 public class JwtTokenProvider {
 
-    private String secret;
+    // 未配置时使用进程级随机密钥，避免开发环境共享固定令牌密钥。
+    private String secret = java.util.Base64.getEncoder().encodeToString(
+            Keys.secretKeyFor(SignatureAlgorithm.HS256).getEncoded());
     private Long expiration;
 
     private SecretKey getSigningKey() {

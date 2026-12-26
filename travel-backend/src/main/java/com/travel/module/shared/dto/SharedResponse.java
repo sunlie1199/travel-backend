@@ -9,6 +9,7 @@ import java.util.Map;
 @Data
 public class SharedResponse {
 
+    private String id;
     private String name;
     private Boolean maleVisited;
     private Boolean femaleVisited;

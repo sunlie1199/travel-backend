@@ -39,12 +39,18 @@ public class SecurityConfig {
                 .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 .and()
                 .authorizeRequests()
-                .antMatchers("/auth/login").permitAll()
+                .antMatchers(HttpMethod.POST, "/auth/login").permitAll()
                 .antMatchers(HttpMethod.GET, "/destinations/**").permitAll()
                 .antMatchers(HttpMethod.GET, "/travelers/**").permitAll()
                 .antMatchers(HttpMethod.GET, "/stats/**").permitAll()
                 .antMatchers(HttpMethod.GET, "/shared/**").permitAll()
+                // 公开展厅只允许管理员维护。个人资源还必须在 SQL 中按账号隔离。
+                .antMatchers("/destinations/**", "/file/**").hasRole("ADMIN")
                 .anyRequest().authenticated()
+                .and()
+                .exceptionHandling()
+                .authenticationEntryPoint((req, res, ex) -> res.setStatus(401))
+                .accessDeniedHandler((req, res, ex) -> res.setStatus(403))
                 .and()
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
